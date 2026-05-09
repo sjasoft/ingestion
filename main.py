@@ -1,5 +1,23 @@
-def main():
-    print("Hello from ingestion!")
+import pymongo, pathlib, os
+from pymongo import MongoClient
+from pymongo.server_api import ServerApi
+from os.path import dirname
+from functools import reduce
+
+home = pathlib.Path.home()
+
+def fix_path(p):
+    path = f'{home}p[1:]'
+    return path.strip()
+
+def mongo_client(username, password, host='localhost', port=27017):
+    url = f'mongodb://{username}:{password}@{host}:{port}'
+    return pymongo.MongoClient(url, server_api=ServerApi('1'))
+    
+def hash_file(path):
+    with open(path, 'rb') as f:
+        return xxhash.xxh64(f.read()).hexdigest()
+
 
 class PDFCleaner:
     def __init__(self, path_file):
@@ -7,7 +25,7 @@ class PDFCleaner:
         fix_dir = lambda d: f'{home}{d.strip()[1:]}'
         with open(path_file) as f:
             self._paths = [fix_dir(l) for l in f.readlines()]
-        self._mc = mongo_client('admin', 'password')
+        self._mc = mongo_client('admin', 'password', host="10.0.0.15")
         self._ingestion_db = self._mc.get_database('ingestion')
         self.dedup = self._ingestion_db['dedup']
         self._preferred_prefixes = [
@@ -91,4 +109,10 @@ class PDFCleaner:
         return reduce(lambda a,b: a | b, [self._extract_dirs(k['paths']) for k in self.dedup.find()], set())
 
 if __name__ == "__main__":
-    main()
+    cleaner = PDFCleaner('all_pdfs.txt')
+    cleaner.dedup.delete_many({})
+    cleaner.find_duplicates()
+    cleaner.clean_by_tests()
+    cleaner.limit_to_preferred()
+    
+    
